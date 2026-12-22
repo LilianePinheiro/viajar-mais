@@ -21,10 +21,12 @@ Sem o Telegram, a página funciona do mesmo jeito. Para milhas no resumo, defina
 
 Até 3 ofertas de ida e volta por seção (Rio e São Paulo, exterior e Brasil), de 3 a 30 noites, pelo menos 15% abaixo da referência da rota. A mesma rota só volta em 7 dias, ou antes se cair 5%. Ajuste no início de `backend/app/daily.py`.
 
+A página mostra até 12 datas por rota, com ida nos próximos 11 meses. Os destinos da lista `POPULAR` têm busca detalhada, dia a dia.
+
 O histórico de preços fica no ramo `dados`, que guarda só a versão mais recente.
 
 ## Limites
 
 - Uma busca por dia: promoção que dura poucas horas pode escapar.
 - O GitHub pode atrasar o horário.
-- A página mostra a melhor data de cada rota, sem busca sob demanda. Para isso, use a [instalação completa](implantacao.md).
+- A página mostra o que a busca da manhã encontrou, sem busca sob demanda. Para isso, use a [instalação completa](implantacao.md).

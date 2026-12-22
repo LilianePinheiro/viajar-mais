@@ -14,19 +14,26 @@ import httpx
 from sqlalchemy import delete, select
 
 from .config import get_settings
-from .connectors.base import ConnectorError
+from .connectors.base import ConnectorError, Query
 from .connectors.fx import Ptax, refresh_rates
 from .data import geo
+from .data.geo import BR_HUBS
 from .db import session_scope
 from .logging_setup import setup
 from .models import AppSetting, DailyPrice, Notification, Watch, now
-from .services import monitor, notify, search
+from .services import monitor, notify, search, store
 from .services.meter import Meter
 
 log = logging.getLogger("viajar.daily")
 
 PER_SECTION = 3
-MAX_PAGE = 800
+DATES_PER_ROUTE = 12    # na página, no máximo uma por mês e as demais mais baratas
+WINDOW_DAYS = 330      # antecedência: até onde as companhias costumam vender
+# Destinos mais procurados: além da varredura aberta, busca o menor preço de cada dia de partida.
+POPULAR = ["ORL", "MIA", "FLL", "NYC", "LAX", "LAS", "TPA", "BOS", "CUN", "PUJ", "LIS", "OPO", "MAD", "BCN", "PAR",
+           "ROM", "MIL", "LON", "AMS", "BUE", "BRC", "MDZ", "IGR", "SCL", "MVD", "SAN", "BOG", "CTG", "LIM", "CUZ",
+           "PTY", "TYO", "DXB", "SSA", "REC", "FOR", "MCZ", "NAT", "JPA", "BPS", "FLN", "NVT", "IGU", "POA", "BSB",
+           "CNF"]
 MIN_NIGHTS, MAX_NIGHTS = 3, 30
 MIN_SAVINGS = 15.0     # % abaixo da referência da rota
 REPEAT_DAYS = 7        # não repete a rota nesse prazo...
@@ -79,6 +86,8 @@ def collect() -> list[str]:
         except ConnectorError as e:
             log.warning("câmbio: %s", e)
         s = get_settings()
+        for w in db.scalars(select(Watch)):
+            w.window_days = WINDOW_DAYS
         watches = [w.id for w in db.scalars(select(Watch).where(Watch.active))
                    if w.mode != "award" or s.seats_aero_api_key]
     total, problems = 0, []
@@ -88,6 +97,18 @@ def collect() -> list[str]:
             total += r.get("count", 0)
             if not r.get("count"):
                 problems.append(r.get("status") or r.get("skipped") or "sem resposta")
+    if total:
+        today = store.local_today()
+        for o in ("RIO", "SAO"):
+            with session_scope() as db:
+                cov = search.run_sources(db, Query((o,), tuple(POPULAR), today + timedelta(days=1),
+                                                   today + timedelta(days=WINDOW_DAYS), trip_type="round",
+                                                   min_nights=MIN_NIGHTS, max_nights=MAX_NIGHTS),
+                                         "cash", method="calendar", only=["travelpayouts"], force=True)
+                for c in cov:
+                    log.info("busca detalhada %s: %s ofertas %s", o, c["count"], " ".join(c["notes"]))
+                    if c["status"] == "error":
+                        problems.append(c["notes"][-1])
     if not total:
         raise ConnectorError("Nenhuma tarifa coletada. " + (problems[0] if problems else "Nenhuma rotina ativa."))
     return problems
@@ -164,23 +185,42 @@ def compose(sections: list[tuple[str, list[dict]]]) -> list[str]:
     return messages
 
 
+def _dates(items: list[dict]) -> list[dict]:
+    """As datas de uma rota que vão para a página: a mais barata de cada mês e depois as próximas mais baratas."""
+    items = sorted(items, key=lambda i: i["price_brl"])
+    months = {}
+    for i in items:
+        months.setdefault(i["depart_date"][:7], i)
+    first = list(months.values())
+    return (first + [i for i in items if not any(i is x for x in first)])[:DATES_PER_ROUTE]
+
+
 def write_page(db, folder: str) -> int:
     """Dados da página da família (pagina/index.html). Só preços públicos: nada sobre quem usa."""
-    items = [i for i in search.opportunities(db, kind="cash", trip_type="round")
-             if MIN_NIGHTS <= _nights(i) <= MAX_NIGHTS]
+    offers = []
+    for group in (geo.RIO, geo.SAO_PAULO, geo.expand(BR_HUBS)):
+        offers += store.current(db, kind="cash", origins=group, trip_type="round", limit=100_000)
+    offers = [o for o in offers if o.origin in geo.airports() and o.destination in geo.airports()]
+    routes = {}
+    for i in search.evaluate(db, offers, []):
+        if MIN_NIGHTS <= _nights(i) <= MAX_NIGHTS:
+            routes.setdefault((i["origin"]["code"], i["destination"]["code"]), []).append(i)
+    items = [i for r in routes.values() for i in _dates(r)]
     items.sort(key=lambda i: -i["score"]["total"])
     rows = [{"o": i["origin"]["code"], "oc": i["origin"]["city"], "d": i["destination"]["code"],
              "dc": i["destination"]["city"], "p": i["destination"]["country"], "nac": i["national"],
              "ida": i["depart_date"], "volta": i["return_date"], "noites": _nights(i), "preco": i["price_brl"],
              "cia": ", ".join(a["name"] for a in i["airlines"]), "con": i["stops"],
              "pct": None if i["savings_pct"] is None else round(i["savings_pct"]),
-             "visto": i["observed_at"].date().isoformat() if i["observed_at"] else None,
-             "link": i["verify_link"]} for i in items[:MAX_PAGE]]
+             "visto": i["observed_at"].date().isoformat() if i["observed_at"] else None} for i in items]
+    log.info("página: %d datas, de %s a %s; Rio-Orlando: %d", len(rows), min((r["ida"] for r in rows), default="-"),
+             max((r["ida"] for r in rows), default="-"),
+             sum(r["o"] in geo.RIO and geo.metro(r["d"]) == "ORL" for r in rows))
     path = Path(folder)
     path.mkdir(parents=True, exist_ok=True)
     (path / "ofertas.json").write_text(
         json.dumps({"atualizado": now().isoformat(), "ofertas": rows}, ensure_ascii=False, separators=(",", ":")))
-    return len(rows)
+    return len(routes)
 
 
 def main() -> int:

@@ -1,12 +1,19 @@
 import json
 import re
 
+import pytest
 from sqlalchemy import select
 
 from app import daily
 from app.config import get_settings
 from app.models import AppSetting, Notification
 from app.seed import run as seed
+
+
+@pytest.fixture(autouse=True)
+def curto(monkeypatch):
+    monkeypatch.setattr(daily, "POPULAR", ["LIS", "MIA"])
+    monkeypatch.setattr(daily, "WINDOW_DAYS", 150)
 
 
 def test_resumo_diario_envia_e_nao_repete(db, up):
@@ -66,5 +73,13 @@ def test_pagina_da_familia(up, tmp_path, monkeypatch):
     up["fail"].add("telegram")
     assert daily.main() == 1  # o Telegram falhou, mas a página saiu
     data = json.loads((tmp_path / "ofertas.json").read_text())
-    assert data["ofertas"] and all(o["preco"] > 0 and o["volta"] > o["ida"] and o["link"].startswith("https://www.google.com/")
-                                   for o in data["ofertas"])
+    assert data["ofertas"] and all(o["preco"] > 0 and 3 <= o["noites"] <= 30 for o in data["ofertas"])
+    dates = [o["ida"] for o in data["ofertas"] if (o["o"], o["d"]) == ("GIG", "LIS")]
+    assert 3 <= len(dates) <= daily.DATES_PER_ROUTE and len({d[:7] for d in dates}) > 2  # várias datas por rota
+
+
+def test_datas_da_rota_cobrem_todos_os_meses():
+    rows = [{"depart_date": f"2027-01-{d:02}", "price_brl": 100 + d} for d in range(1, 29)]
+    rows.append({"depart_date": "2027-07-10", "price_brl": 900})
+    out = daily._dates(rows)
+    assert len(out) == daily.DATES_PER_ROUTE and rows[-1] in out and rows[0] in out
