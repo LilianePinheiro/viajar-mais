@@ -1,0 +1,100 @@
+name: viajar-mais
+
+x-backend: &backend
+  build: ./backend
+  image: viajar-mais-backend
+  env_file: .env
+  environment: &backend-env
+    DATABASE_URL: postgresql+psycopg://viajar:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@db:5432/viajar
+    REDIS_URL: redis://redis:6379/0
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-ready: &ready
+  migrate: { condition: service_completed_successfully }
+  redis: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: viajar
+      POSTGRES_DB: viajar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U viajar -d viajar"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: *logging
+
+  # Cria/atualiza as tabelas e as rotinas padrão, depois encerra.
+  migrate:
+    <<: *backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.seed"]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    depends_on: *ready
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+
+  # Consulta as fontes e entrega os alertas.
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.tasks", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on: *ready
+
+  # Relógio das rotinas. Rode apenas uma instância.
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "app.tasks", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat"]
+    depends_on: *ready
+
+  web:
+    build: ./frontend
+    image: viajar-mais-web
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Única porta aberta para a internet. Emite o certificado HTTPS sozinho quando SITE_ADDRESS é um domínio.
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    logging: *logging
+    depends_on: [web, api]
+
+volumes:
+  db:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,103 @@
+name: Ofertas do dia
+
+# Busca uma vez por dia e manda o resumo no Telegram. O GitHub pode atrasar alguns minutos.
+on:
+  schedule:
+    - cron: "7 10 * * *"   # 7h07 em Brasília
+  workflow_dispatch:       # botão "Run workflow", para rodar na hora
+
+permissions:
+  contents: write          # guardar o histórico no ramo "dados"
+  pages: write             # publicar a página da família
+  id-token: write
+  actions: write           # manter o agendamento ligado
+
+concurrency:
+  group: diario
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: { name: github-pages, url: "${{ steps.pagina.outputs.page_url }}" }
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: viajar, POSTGRES_PASSWORD: viajar, POSTGRES_DB: viajar }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U viajar" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql+psycopg://viajar:viajar@localhost:5432/viajar
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Recuperar histórico
+        env:
+          PG: ${{ job.services.postgres.id }}
+          CHAVE: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          # Só começa do zero se o ramo não existir. Outra falha interrompe, para não apagar o histórico.
+          rc=0; git ls-remote --exit-code --heads origin dados || rc=$?
+          if [ "$rc" = 0 ]; then
+            git fetch --depth=1 origin dados
+            git show FETCH_HEAD:historico.sql.gz | gunzip | docker exec -i "$PG" psql -q -v ON_ERROR_STOP=1 -U viajar viajar
+            # A conversa do Telegram fica cifrada, porque o repositório pode ser público.
+            if [ -n "$CHAVE" ] && git show FETCH_HEAD:conversa.enc > "$RUNNER_TEMP/c.enc" 2>/dev/null; then
+              if openssl enc -d -aes-256-cbc -pbkdf2 -pass env:CHAVE -in "$RUNNER_TEMP/c.enc" -out "$RUNNER_TEMP/c.sql" 2>/dev/null; then
+                docker exec -i "$PG" psql -q -v ON_ERROR_STOP=1 -U viajar viajar < "$RUNNER_TEMP/c.sql"
+              else
+                echo "O token do bot mudou: mande um oi para ele de novo."
+              fi
+            fi
+          elif [ "$rc" != 2 ]; then
+            exit "$rc"
+          else
+            echo "Primeira execução: sem histórico."
+          fi
+      - name: Montar a página
+        run: mkdir -p site && cp pagina/* site/
+      - name: Buscar e avisar
+        working-directory: backend
+        env:
+          PAGE_DIR: ${{ github.workspace }}/site
+          TRAVELPAYOUTS_TOKEN: ${{ secrets.TRAVELPAYOUTS_TOKEN }}
+          SEATS_AERO_API_KEY: ${{ secrets.SEATS_AERO_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          uv sync --frozen --no-dev
+          uv run --no-sync alembic upgrade head
+          uv run --no-sync python -m app.seed
+          uv run --no-sync python -m app.daily
+      # Daqui em diante roda mesmo se o Telegram falhar, desde que a coleta tenha dado certo.
+      - name: Guardar histórico
+        if: ${{ !cancelled() && hashFiles('site/ofertas.json') != '' }}
+        env:
+          PG: ${{ job.services.postgres.id }}
+          CHAVE: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          set -o pipefail
+          mkdir "$RUNNER_TEMP/dados" && cd "$RUNNER_TEMP/dados"
+          docker exec "$PG" pg_dump -U viajar --exclude-table-data=offers --exclude-table-data=source_calls --exclude-table-data=app_settings viajar | gzip > historico.sql.gz
+          if [ -n "$CHAVE" ]; then
+            docker exec "$PG" pg_dump -U viajar --data-only --table=app_settings viajar | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:CHAVE -out conversa.enc
+          fi
+          git init -q -b dados && git add .
+          git -c user.name=ofertas -c user.email=ofertas@users.noreply.github.com commit -qm "Histórico de preços"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" dados
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ !cancelled() && hashFiles('site/ofertas.json') != '' }}
+        with: { path: site }
+      - name: Publicar a página
+        id: pagina
+        if: ${{ !cancelled() && hashFiles('site/ofertas.json') != '' }}
+        uses: actions/deploy-pages@v4
+      # Repositório público sem atividade por 60 dias perde o agendamento; reativar zera a contagem.
+      - name: Manter o agendamento
+        if: ${{ !cancelled() }}
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/diario.yml/enable"

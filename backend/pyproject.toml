@@ -1,0 +1,39 @@
+[project]
+name = "viajar-mais-backend"
+version = "1.0.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "sqlalchemy>=2.0.36",
+  "alembic>=1.14",
+  "psycopg[binary]>=3.2",
+  "pydantic-settings>=2.6",
+  "httpx>=0.28",
+  "redis>=5.2,<7",
+  "celery>=5.4",
+  "feedparser>=6.0.11",
+  "itsdangerous>=2.2",
+  "tzdata",
+  "packaging>=24",
+]
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "babel>=2.16",
+    "aiosmtpd>=1.4.6",
+]
+[tool.uv]
+package = false
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+[tool.ruff]
+line-length = 120
+extend-exclude = ["migrations/versions"]
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Viajar mais em Família</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<meta name="description" content="Passagens baratas de ida e volta, atualizadas todo dia.">
+<meta name="theme-color" content="#ffc800"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; manifest-src 'self'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161616);--ink:light-dark(#141414,#f5f3ec);--soft:light-dark(#595959,#b8b4a8);--ok:light-dark(#0a6b1a,#5fd070);--line:light-dark(#d9d6cc,#3a3a36);--box:light-dark(#f5f3ec,#22211d)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 B612,Verdana,sans-serif}
+header{background:#ffc800;color:#141414;padding:24px max(5vw,16px) 20px}h1{font-size:clamp(26px,6vw,42px);line-height:1.1;margin:0 0 6px}p{margin:0}
+main{max-width:1100px;margin:auto;padding:0 max(3vw,16px) 48px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;background:var(--box);margin:0 calc(-1*max(3vw,16px)) 18px;padding:18px max(3vw,16px)}
+label{font-size:14px;display:grid;gap:4px}input,select{font:16px B612,Verdana,sans-serif;height:46px;padding:0 10px;border:1px solid var(--soft);border-radius:4px;background:var(--bg);color:inherit;width:100%}
+:focus-visible{outline:3px solid #3b7dd8;outline-offset:2px}
+ul{list-style:none;margin:12px 0 0;padding:0;border-top:2px solid var(--ink)}li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
+li strong{display:block;font-size:17px;line-height:1.3}li span{display:block;font-size:14px;color:var(--soft)}.p{text-align:right;max-width:165px}.p b{font-size:22px;white-space:nowrap}.p .ok{color:var(--ok);font-weight:700}
+.p a{display:inline-block;padding:10px 0;color:inherit}button{font:700 16px B612,Verdana,sans-serif;min-height:46px;padding:0 22px;border:0;border-radius:4px;background:#ffc800;color:#141414;margin-top:18px;cursor:pointer}
+.warn{border-left:5px solid #c8102e;padding:10px 14px;background:var(--box);margin:0 0 14px}footer{font-size:14px;color:var(--soft);margin-top:28px;max-width:70ch}footer p+p{margin-top:8px}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Viajar mais em Família</h1><p id="quando" role="status">Carregando as ofertas…</p></header>
+<main><form id="f">
+<label>Saindo de<select id="origem"><option value="PRI">Rio e São Paulo</option><option value="RIO">Rio de Janeiro</option><option value="SAO">São Paulo e Campinas</option><option value="">Todo o Brasil</option></select></label>
+<label>Para onde<input id="destino" type="search" placeholder="Cidade ou país" autocomplete="off"></label>
+<label>Alcance<select id="alcance"><option value="">Brasil e exterior</option><option value="int">Exterior</option><option value="nac">Brasil</option></select></label>
+<label>Mês da ida<select id="mes"><option value="">Qualquer mês</option></select></label>
+<label>Até, por pessoa<select id="max"><option value="">Qualquer preço</option><option value="500">R$ 500</option><option value="1000">R$ 1.000</option><option value="2000">R$ 2.000</option><option value="3500">R$ 3.500</option><option value="5000">R$ 5.000</option></select></label>
+<label>Viajantes<select id="pax"></select></label>
+<label>Ordenar por<select id="ordem"><option value="nota">Melhor negócio</option><option value="preco">Menor preço</option><option value="ida">Data mais próxima</option></select></label>
+</form>
+<p class="warn" id="aviso" hidden></p><p id="conta" role="status"></p><ul id="lista"></ul><button id="mais" type="button" hidden>Mostrar mais</button>
+<footer><p>Preços de ida e volta em classe econômica, vistos por outros viajantes nos últimos dias (Aviasales, via Travelpayouts). Podem ter mudado, e a bagagem não é informada. Confira antes de comprar.</p><p>Aparece a melhor data encontrada para cada rota. A cobertura é parcial: outras companhias podem ter preços melhores.</p></footer></main>
+<script>
+{
+const $=i=>document.getElementById(i),RIO=['GIG','SDU'],SAO=['GRU','CGH','VCP'],PASSO=30;
+const fold=t=>(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const brl=v=>'R$ '+Math.round(v).toLocaleString('pt-BR'),dia=s=>s.split('-').reverse().join('/');
+let todas=[],n=PASSO;
+$('pax').innerHTML=Array.from({length:9},(_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');
+const campos=['origem','alcance','max','pax','ordem'];
+try{const g=JSON.parse(localStorage.getItem('filtros')||'{}');for(const c of campos)if([...$(c).options].some(o=>o.value===g[c]))$(c).value=g[c]}catch{}
+const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt)e.textContent=txt;if(cls)e.className=cls;return e};
+function item(o){
+  const pax=+$('pax').value,li=el('li'),a=el('div'),b=el('div','','p');
+  const con=o.con==null?'':o.con===0?', direto':o.con===1?', 1 conexão':`, ${o.con} conexões`;
+  a.append(el('strong',`${o.oc} (${o.o}) para ${o.dc}`),el('span',o.p),el('span',`${dia(o.ida)} a ${dia(o.volta)}, ${o.noites} noites`),el('span',`${o.cia||'Companhia não informada'}${con}`));
+  if(o.visto)a.append(el('span',`Preço visto em ${dia(o.visto).slice(0,5)}`));
+  b.append(el('b',brl(o.preco*pax)),el('span',pax>1?`${pax} pessoas (${brl(o.preco)} cada)`:'por pessoa'));
+  if(o.pct>=10)b.append(el('span',`${o.pct}% abaixo do normal`,'ok'));
+  if(/^https:\/\/www\.google\.com\//.test(o.link)){const l=el('a','Conferir preço');l.href=o.link;l.target='_blank';l.rel='noopener noreferrer';b.append(l)}
+  li.append(a,b);return li}
+function mostrar(){
+  const og=$('origem').value,q=fold($('destino').value.trim()),al=$('alcance').value,mes=$('mes').value,max=+$('max').value;
+  const ok=todas.filter(o=>(og===''||(og!=='SAO'&&RIO.includes(o.o))||(og!=='RIO'&&SAO.includes(o.o)))&&(!q||fold(o.dc+' '+o.p+' '+o.d).includes(q))&&(!al||(al==='nac')===o.nac)&&(!mes||o.ida.startsWith(mes))&&(!max||o.preco<=max));
+  const or=$('ordem').value;if(or!=='nota')ok.sort((a,b)=>or==='preco'?a.preco-b.preco:a.ida.localeCompare(b.ida));
+  $('lista').replaceChildren(...ok.slice(0,n).map(item));$('mais').hidden=ok.length<=n;
+  $('conta').textContent=ok.length?`${ok.length} ${ok.length===1?'rota encontrada':'rotas encontradas'}`:'Nenhuma oferta com esses filtros. Tente outro mês, preço ou origem.';
+  try{localStorage.setItem('filtros',JSON.stringify(Object.fromEntries(campos.map(c=>[c,$(c).value]))))}catch{}}
+$('f').addEventListener('input',()=>{n=PASSO;mostrar()});$('f').addEventListener('submit',e=>e.preventDefault());
+$('mais').addEventListener('click',()=>{n+=PASSO;mostrar()});
+fetch('ofertas.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  const hoje=new Date().toLocaleDateString('sv-SE'),t=new Date(d.atualizado);todas=d.ofertas.filter(o=>o.ida>=hoje);
+  $('quando').textContent='Atualizado em '+t.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+  if(Date.now()-t>36*36e5){$('aviso').textContent='Os preços estão desatualizados: a busca diária não rodou nas últimas 36 horas.';$('aviso').hidden=false}
+  for(const m of [...new Set(todas.map(o=>o.ida.slice(0,7)))].sort()){const[y,k]=m.split('-');const o=el('option',new Date(y,k-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'}));o.value=m;$('mes').append(o)}
+  mostrar()}).catch(()=>{$('quando').textContent='Não foi possível carregar as ofertas. Verifique a internet e abra de novo.'});
+}
+</script></body></html>
