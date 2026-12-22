@@ -75,7 +75,7 @@ def test_pagina_da_familia(up, tmp_path, monkeypatch):
     data = json.loads((tmp_path / "ofertas.json").read_text())
     assert data["ofertas"] and all(o["preco"] > 0 and 3 <= o["noites"] <= 30 for o in data["ofertas"])
     dates = [o["ida"] for o in data["ofertas"] if (o["o"], o["d"]) == ("GIG", "LIS")]
-    assert 3 <= len(dates) <= daily.DATES_PER_ROUTE and len({d[:7] for d in dates}) > 2  # várias datas por rota
+    assert len(dates) == daily.DATES_PER_ROUTE and len({d[:7] for d in dates}) > 2  # só a busca detalhada traz tantas
 
 
 def test_datas_da_rota_cobrem_todos_os_meses():

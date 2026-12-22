@@ -101,7 +101,8 @@ def collect() -> list[str]:
         today = store.local_today()
         for o in ("RIO", "SAO"):
             with session_scope() as db:
-                cov = search.run_sources(db, Query((o,), tuple(POPULAR), today + timedelta(days=1),
+                cov = search.run_sources(db, Query(tuple(geo.expand([o])), tuple(geo.expand(POPULAR)),
+                                                   today + timedelta(days=1),
                                                    today + timedelta(days=WINDOW_DAYS), trip_type="round",
                                                    min_nights=MIN_NIGHTS, max_nights=MAX_NIGHTS),
                                          "cash", method="all_dates", only=["travelpayouts"], force=True)
