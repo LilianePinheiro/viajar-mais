@@ -78,7 +78,7 @@ class Travelpayouts(Connector):
         res.offers = _dedupe(res.offers)
         return res
 
-    def _one(self, q: Query, o: str, d: str | None, when: str, start: date, end: date) -> list[RawOffer]:
+    def _one(self, q: Query, o: str, d: str | None, when: str | None, start: date, end: date) -> list[RawOffer]:
         rt = q.trip_type == "round"
         ret = None
         if rt and q.return_from and q.return_from == q.return_to:
@@ -88,6 +88,14 @@ class Travelpayouts(Connector):
             "direct": q.max_stops == 0, "currency": "brl", "sorting": "price", "unique": d is None,
             "limit": 1000, "page": 1})
         return self._parse(rows, q, start, end)
+
+    def all_dates(self, q: Query) -> Result:
+        """Todas as datas conhecidas de cada rota, com uma chamada por rota: sem o mês, a API devolve todos."""
+        res = Result()
+        start, end = clamp_window(q)
+        jobs = [(o, d) for o in dict.fromkeys(geo.metro(x) for x in q.origins)
+                for d in dict.fromkeys(geo.metro(x) for x in q.destinations) if o != d]
+        return self._run(res, lambda j: self._one(q, *j, None, start, end), jobs)
 
     def calendar(self, q: Query) -> Result:
         """Menor preço por dia de partida, um mês por chamada."""

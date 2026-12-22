@@ -29,7 +29,7 @@ log = logging.getLogger("viajar.daily")
 PER_SECTION = 3
 DATES_PER_ROUTE = 12    # na página, no máximo uma por mês e as demais mais baratas
 WINDOW_DAYS = 330      # antecedência: até onde as companhias costumam vender
-# Destinos mais procurados: além da varredura aberta, busca o menor preço de cada dia de partida.
+# Destinos mais procurados: além da varredura aberta, busca todas as datas conhecidas.
 POPULAR = ["ORL", "MIA", "FLL", "NYC", "LAX", "LAS", "TPA", "BOS", "CUN", "PUJ", "LIS", "OPO", "MAD", "BCN", "PAR",
            "ROM", "MIL", "LON", "AMS", "BUE", "BRC", "MDZ", "IGR", "SCL", "MVD", "SAN", "BOG", "CTG", "LIM", "CUZ",
            "PTY", "TYO", "DXB", "SSA", "REC", "FOR", "MCZ", "NAT", "JPA", "BPS", "FLN", "NVT", "IGU", "POA", "BSB",
@@ -104,7 +104,7 @@ def collect() -> list[str]:
                 cov = search.run_sources(db, Query((o,), tuple(POPULAR), today + timedelta(days=1),
                                                    today + timedelta(days=WINDOW_DAYS), trip_type="round",
                                                    min_nights=MIN_NIGHTS, max_nights=MAX_NIGHTS),
-                                         "cash", method="calendar", only=["travelpayouts"], force=True)
+                                         "cash", method="all_dates", only=["travelpayouts"], force=True)
                 for c in cov:
                     log.info("busca detalhada %s: %s ofertas %s", o, c["count"], " ".join(c["notes"]))
                     if c["status"] == "error":

@@ -13,7 +13,7 @@ from app.seed import run as seed
 @pytest.fixture(autouse=True)
 def curto(monkeypatch):
     monkeypatch.setattr(daily, "POPULAR", ["LIS", "MIA"])
-    monkeypatch.setattr(daily, "WINDOW_DAYS", 150)
+    monkeypatch.setattr(daily, "WINDOW_DAYS", 170)
 
 
 def test_resumo_diario_envia_e_nao_repete(db, up):

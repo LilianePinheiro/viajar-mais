@@ -49,14 +49,15 @@ def guard(name):
 
 
 @app.get("/aviasales/v3/prices_for_dates")
-def prices(origin: str, departure_at: str, destination: str | None = None, one_way: bool = True,
+def prices(origin: str, departure_at: str = "", destination: str | None = None, one_way: bool = True,
            unique: bool = False, x_access_token: str = Header()):
     guard("travelpayouts")
     if x_access_token != "tp-token":
         raise HTTPException(401)
     rt = not one_way
     if destination:
-        rows = [ticket(origin, destination, d, rt) for d in month_days(departure_at)] if destination in BASE else []
+        months = [departure_at] if departure_at else ["2027-02", "2027-03", "2027-04", "2027-05"]
+        rows = [ticket(origin, destination, d, rt) for m in months for d in month_days(m)] if destination in BASE else []
     else:
         rows = [min((ticket(origin, x, d, rt) for d in month_days(departure_at)), key=lambda t: t["price"])
                 for x in BASE if x != origin]
